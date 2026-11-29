@@ -60,6 +60,17 @@ class RiichiCommandProcessor(ClientCommandProcessor):
         self.ctx.choose(self.ctx.choices[index])
         return True
 
+    def _cmd_endmatch(self) -> bool:
+        """End the current match"""
+        if self.ctx.runner is None or not self.ctx.runner.is_running():
+            self.output("No match is running.")
+            return False
+        self.ctx.runner.stop()
+        self.ctx.choices = []
+        self.ctx.refresh_ui()
+        self.output("Match stopped.")
+        return True
+
 
 class RiichiContext(CommonContext):
     game = "Riichipelago"
@@ -182,4 +193,6 @@ async def main(args: Namespace) -> None:
     ctx.run_cli()
 
     await ctx.exit_event.wait()
+    if ctx.runner is not None:
+        ctx.runner.stop()
     await ctx.shutdown()

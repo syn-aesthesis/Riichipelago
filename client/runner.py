@@ -1,7 +1,6 @@
 import threading
-import time
 
-from .human import QueuePlayer
+from .human import QueuePlayer, MatchAborted
 from .snapshot import take_snapshot
 from ..game.engine.game import GameConfig, GameState
 from ..game.engine.event import EventBus, EventType
@@ -24,37 +23,50 @@ class MatchRunner:
         self.thread = None
         self.game = None
         self.round_state = None
+        self.stop_event = threading.Event()
 
     def start(self):
         self.thread = threading.Thread(target=self._run, name="match", daemon=True)
         self.thread.start()
 
+    def stop(self):
+        self.stop_event.set()
+        for player in self.players:
+            if isinstance(player, QueuePlayer):
+                player.answers.put(None)
+
     def is_running(self):
         return self.thread is not None and self.thread.is_alive()
 
     def _run(self):
-        config = GameConfig(is_tonpuu=self.is_tonpuu)
-        player_names = [p.name for p in self.players]
-        event_bus = EventBus()
+        try:
+            config = GameConfig(is_tonpuu=self.is_tonpuu)
+            player_names = [p.name for p in self.players]
+            event_bus = EventBus()
 
-        for event_type in TABLE_EVENTS:
-            event_bus.subscribe(event_type, self._post_snapshot)
-        event_bus.subscribe(EventType.TSUMO, self._on_win)
-        event_bus.subscribe(EventType.RON, self._on_win)
+            for event_type in TABLE_EVENTS:
+                event_bus.subscribe(event_type, self._post_snapshot)
+            event_bus.subscribe(EventType.TSUMO, self._on_win)
+            event_bus.subscribe(EventType.RON, self._on_win)
 
-        self.game = GameState(config, player_names, event_bus)
+            self.game = GameState(config, player_names, event_bus)
 
-        while not self.game.is_finished:
-            self.round_state = self.game.setup_round()
-            result = run_round(self.round_state, self._get_action)
-            self.game.advance_round(result)
+            while not self.game.is_finished and not self.stop_event.is_set():
+                self.round_state = self.game.setup_round()
+                result = run_round(self.round_state, self._get_action)
+                self.game.advance_round(result)
+        except MatchAborted:
+            return
 
     def _get_action(self, player_idx, available):
+        if self.stop_event.is_set():
+            raise MatchAborted()
+
         player = self.players[player_idx]
         if isinstance(player, QueuePlayer):
             self._post_snapshot()
         else:
-            time.sleep(0.5)
+            self.stop_event.wait(0.5)
 
         view = build_game_view(
             player_idx,

@@ -3,6 +3,9 @@ import queue
 from ..game.player.base import Player
 from ..game.choices import list_choices
 
+class MatchAborted(Exception):
+    """Raised on the worker to end a match early."""
+
 class QueuePlayer(Player):
     def __init__(self, name, loop, on_decision):
         super().__init__(name)
@@ -14,4 +17,7 @@ class QueuePlayer(Player):
         choices = list_choices(available)
         hand = [t.name for t in view.my_hand.closed_tiles]
         self.loop.call_soon_threadsafe(self.on_decision, hand, choices)
-        return self.answers.get()
+        action = self.answers.get()
+        if action is None:
+            raise MatchAborted()
+        return action
