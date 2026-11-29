@@ -8,6 +8,9 @@ from CommonClient import CommonContext, ClientCommandProcessor, server_loop, log
 from NetUtils import ClientStatus
 from MultiServer import mark_raw
 
+from .runner import MatchRunner
+from ..game.player.greedy_ai import GreedyAI
+
 
 game_logger = logging.getLogger("Riichipelago")
 
@@ -31,6 +34,11 @@ class RiichiCommandProcessor(ClientCommandProcessor):
         self.ctx.complete_goal()
         return True
 
+    def _cmd_botmatch(self):
+        """Watch four bots play a match"""
+        self.ctx.start_bot_match()
+        return True
+
 
 class RiichiContext(CommonContext):
     game = "Riichipelago"
@@ -52,6 +60,7 @@ class RiichiContext(CommonContext):
         self.slot_data = {}
         self.items_processed_counter = 0
         self.received_item_names: list[str] = []
+        self.runner = None
 
     async def server_auth(self, password_requested: bool = False) -> None:
         if password_requested and not self.password:
@@ -60,7 +69,7 @@ class RiichiContext(CommonContext):
         await self.send_connect()
 
     def on_package(self, cmd: str, args: dict[str, Any]) -> None:
-        logger.info(f"cmd: {cmd}")
+        game_logger.info(f"cmd: {cmd}")
 
         if cmd == "Connected":
             self.slot_data = args["slot_data"]
@@ -68,7 +77,7 @@ class RiichiContext(CommonContext):
         elif cmd == "ReceivedItems":
             new_items = self.items_received[self.items_processed_counter:]
             for item in new_items:
-                logger.info(f"{self.item_names.lookup_in_game(item.item)} from {self.player_names[item.player]}")
+                game_logger.info(f"{self.item_names.lookup_in_game(item.item)} from {self.player_names[item.player]}")
                 self.received_item_names.append(self.item_names.lookup_in_game(item.item))
             self.items_processed_counter += len(new_items)
             self.refresh_ui()
@@ -94,6 +103,27 @@ class RiichiContext(CommonContext):
     def make_gui(self):
         from .gui import RiichiManager
         return RiichiManager
+
+    def on_match_event(self, event):
+        seat = event.data["player"]
+        points = event.data["score_result"]
+        game_logger.info(f"{event.event_type.value}: seat {seat} wins {points}")
+
+    def start_bot_match(self):
+        if self.runner is not None and self.runner.is_running():
+            game_logger.info("A match is already running.")
+            return
+
+        loop = asyncio.get_event_loop()
+        bots = [GreedyAI(f"Bot{i}") for i in range(1, 5)]
+        self.runner = MatchRunner(
+            players=bots,
+            loop=loop,
+            is_tonpuu=True,
+            on_event=self.on_match_event,
+        )
+        self.runner.start()
+        game_logger.info(f"Match started.")
 
 
 async def main(args: Namespace) -> None:
