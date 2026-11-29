@@ -8,8 +8,10 @@ from CommonClient import CommonContext, ClientCommandProcessor, server_loop, log
 from NetUtils import ClientStatus
 from MultiServer import mark_raw
 
+from .human import QueuePlayer
 from .runner import MatchRunner
 from ..game.player.greedy_ai import GreedyAI
+from ..game.choices import describe
 
 
 game_logger = logging.getLogger("Riichipelago")
@@ -34,9 +36,28 @@ class RiichiCommandProcessor(ClientCommandProcessor):
         self.ctx.complete_goal()
         return True
 
-    def _cmd_botmatch(self):
-        """Watch four bots play a match"""
-        self.ctx.start_bot_match()
+    def _cmd_match(self) -> bool:
+        """Start a match against three bots"""
+        self.ctx.start_match()
+        return True
+
+    def _cmd_act(self, number: str) -> bool:
+        """Choose option <number> from the list"""
+        if not self.ctx.choices:
+            self.output("Nothing to choose right now.")
+            return False
+
+        try:
+            index = int(number)
+        except ValueError:
+            self.output("Type the number of a choice.")
+            return False
+
+        if not 0 <= index < len(self.ctx.choices):
+            self.output("No such choice.")
+            return False
+
+        self.ctx.choose(self.ctx.choices[index])
         return True
 
 
@@ -61,6 +82,8 @@ class RiichiContext(CommonContext):
         self.items_processed_counter = 0
         self.received_item_names: list[str] = []
         self.runner = None
+        self.human = None
+        self.choices = []
 
     async def server_auth(self, password_requested: bool = False) -> None:
         if password_requested and not self.password:
@@ -109,21 +132,36 @@ class RiichiContext(CommonContext):
         points = event.data["score_result"]
         game_logger.info(f"{event.event_type.value}: seat {seat} wins {points}")
 
-    def start_bot_match(self):
+    def start_match(self) -> None:
         if self.runner is not None and self.runner.is_running():
             game_logger.info("A match is already running.")
             return
 
         loop = asyncio.get_event_loop()
-        bots = [GreedyAI(f"Bot{i}") for i in range(1, 5)]
+        self.human = QueuePlayer("You", loop, self.on_human_decision)
+        bots = [GreedyAI(f"Bot{i}") for i in range(1, 4)]
         self.runner = MatchRunner(
-            players=bots,
+            players=[self.human] + bots,
             loop=loop,
             is_tonpuu=True,
             on_event=self.on_match_event,
         )
         self.runner.start()
         game_logger.info(f"Match started.")
+
+    def on_human_decision(self, hand, choices) -> None:
+        self.choices = choices
+        game_logger.info("Your hand: " + " ".join(hand))
+        for i, choice in enumerate(choices):
+            game_logger.info(f"{i}: {describe(choice)}")
+        self.refresh_ui()
+
+    def choose(self, action) -> None:
+        if self.human is None:
+            return
+        self.choices = []
+        self.human.answers.put(action)
+        self.refresh_ui()
 
 
 async def main(args: Namespace) -> None:
