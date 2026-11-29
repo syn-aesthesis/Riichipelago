@@ -1,16 +1,25 @@
 import threading
 import time
 
+from .human import QueuePlayer
+from .snapshot import take_snapshot
 from ..game.engine.game import GameConfig, GameState
 from ..game.engine.event import EventBus, EventType
 from ..game.engine.round import run_round
 from ..game.player.base import build_game_view
 
+TABLE_EVENTS = (EventType.DEAL, EventType.DRAW, EventType.DISCARD,
+                EventType.CHI, EventType.PON, EventType.KAN,
+                EventType.TSUMO, EventType.RON,
+                EventType.EXHAUSTIVE_DRAW, EventType.ABORTIVE_DRAW)
+
+
 class MatchRunner:
-    def __init__(self, players, loop, on_event, is_tonpuu=True):
+    def __init__(self, players, loop, on_event, on_snapshot, is_tonpuu=True):
         self.players = players
         self.loop = loop
         self.on_event = on_event
+        self.on_snapshot = on_snapshot
         self.is_tonpuu = is_tonpuu
         self.thread = None
         self.game = None
@@ -28,10 +37,12 @@ class MatchRunner:
         player_names = [p.name for p in self.players]
         event_bus = EventBus()
 
-        self.game = GameState(config, player_names, event_bus)
-
+        for event_type in TABLE_EVENTS:
+            event_bus.subscribe(event_type, self._post_snapshot)
         event_bus.subscribe(EventType.TSUMO, self._on_win)
         event_bus.subscribe(EventType.RON, self._on_win)
+
+        self.game = GameState(config, player_names, event_bus)
 
         while not self.game.is_finished:
             self.round_state = self.game.setup_round()
@@ -39,6 +50,12 @@ class MatchRunner:
             self.game.advance_round(result)
 
     def _get_action(self, player_idx, available):
+        player = self.players[player_idx]
+        if isinstance(player, QueuePlayer):
+            self._post_snapshot()
+        else:
+            time.sleep(0.5)
+
         view = build_game_view(
             player_idx,
             self.game.players,
@@ -51,9 +68,11 @@ class MatchRunner:
             self.round_state.last_discard,
             self.round_state.last_discard_player
         )
-        time.sleep(0.5)
-        return self.players[player_idx].choose_action(view, available)
+        return player.choose_action(view, available)
 
     def _on_win(self, event):
         self.loop.call_soon_threadsafe(self.on_event, event)
 
+    def _post_snapshot(self, event=None):
+        snapshot = take_snapshot(self.game, self.round_state, 0)
+        self.loop.call_soon_threadsafe(self.on_snapshot, snapshot)
