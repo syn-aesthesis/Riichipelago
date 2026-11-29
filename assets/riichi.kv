@@ -4,3 +4,28 @@
         orientation: "vertical"
         size_hint_y: None
         height: self.minimum_height
+<TableView>:
+    orientation: "vertical"
+    padding: "8dp"
+    spacing: "8dp"
+    MDLabel:
+        id: info
+        adaptive_height: True
+    MDBoxLayout:
+        id: ponds
+        orientation: "vertical"
+        spacing: "4dp"
+    MDBoxLayout:
+        id: hand
+        adaptive_height: True
+        spacing: "4dp"
+    MDBoxLayout:
+        id: actions
+        adaptive_height: True
+        spacing: "8dp"
+    MDButton:
+        style: "outlined"
+        on_release: root.new_match()
+        MDButtonText:
+            text: "New match"
+    

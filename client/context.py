@@ -83,6 +83,7 @@ class RiichiContext(CommonContext):
         self.received_item_names: list[str] = []
         self.runner = None
         self.human = None
+        self.snapshot = None
         self.choices = []
 
     async def server_auth(self, password_requested: bool = False) -> None:
@@ -108,6 +109,8 @@ class RiichiContext(CommonContext):
     def refresh_ui(self) -> None:
         if self.ui is not None and hasattr(self.ui, "progress_view"):
             self.ui.progress_view.refresh(self.received_item_names)
+        if self.ui is not None and hasattr(self.ui, "table_view"):
+            self.ui.table_view.show(self.snapshot, self.choices)
 
     def reset_session_state(self) -> None:
         super().reset_session_state()
@@ -145,6 +148,7 @@ class RiichiContext(CommonContext):
             loop=loop,
             is_tonpuu=True,
             on_event=self.on_match_event,
+            on_snapshot=self.on_snapshot,
         )
         self.runner.start()
         game_logger.info(f"Match started.")
@@ -161,6 +165,10 @@ class RiichiContext(CommonContext):
             return
         self.choices = []
         self.human.answers.put(action)
+        self.refresh_ui()
+
+    def on_snapshot(self, snapshot):
+        self.snapshot = snapshot
         self.refresh_ui()
 
 
